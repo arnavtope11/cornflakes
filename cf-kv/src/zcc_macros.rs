@@ -18,10 +18,48 @@ macro_rules! init_zcc_pin_and_unpin_thread(
     }
 );
 #[macro_export]
+macro_rules! init_adaptive_zcc_controller(
+    ($opt: ident, $datapath: ty, $conn: ident) => {
+        if $opt.zcc_adaptive {
+            color_eyre::eyre::ensure!(
+                $opt.zcc_segment_size_2mb_pages > 0,
+                "Adaptive ZCC requires a nonzero segment size"
+            );
+            let max_budget_segments =
+                $opt.zcc_pinning_limit_2mb_pages / $opt.zcc_segment_size_2mb_pages;
+            let adaptive_config = zero_copy_cache::adaptive_controller::AdaptiveControllerConfig {
+                min_budget_segments: $opt.zcc_adaptive_min_budget_segments,
+                max_budget_segments,
+                initial_probe_size: $opt.zcc_adaptive_probe_size_segments,
+                max_probe_size: $opt.zcc_adaptive_max_probe_size_segments,
+                initial_probe_interval: std::time::Duration::from_millis(
+                    $opt.zcc_adaptive_probe_interval_millis,
+                ),
+                max_probe_interval: std::time::Duration::from_millis(
+                    $opt.zcc_adaptive_max_probe_interval_millis,
+                ),
+                hit_rate_threshold: $opt.zcc_adaptive_hit_rate_threshold,
+                min_samples: $opt.zcc_adaptive_min_samples,
+            };
+            tracing::info!(
+                ?adaptive_config,
+                max_budget_segments,
+                "Resolved adaptive ZCC configuration"
+            );
+            <$datapath as cornflakes_libos::datapath::Datapath>::enable_adaptive_zero_copy_cache(
+                &mut $conn,
+                adaptive_config,
+            )?;
+        }
+    }
+);
+
+#[macro_export]
 macro_rules! set_zcc_and_mempool_parameters(
     ($opt: ident) => {
         cornflakes_libos::datapath::set_mempool_params($opt.num_pages_per_mempool, !$opt.do_not_register_at_start)?;
        cornflakes_libos::datapath::set_zcc_params($opt.zcc_pinning_limit_2mb_pages, $opt.zcc_segment_size_2mb_pages, $opt.zcc_alg, $opt.zcc_pin_on_demand, $opt.zcc_sleep_duration, $opt.record_pinning_map.clone())?;
+       cornflakes_libos::datapath::set_zcc_adaptive_enabled($opt.zcc_adaptive);
     }
 );
 #[macro_export]

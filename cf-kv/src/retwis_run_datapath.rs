@@ -305,6 +305,22 @@ pub struct RetwisOpt {
         default_value = "timestamplru"
     )]
     pub zcc_alg: zero_copy_cache::data_structures::CacheType,
+    #[structopt(long = "zcc_adaptive", help = "Enable adaptive ZCC pinning-budget control", default_value = "false")]
+    pub zcc_adaptive: bool,
+    #[structopt(long = "zcc_adaptive_min_budget_segments", default_value = "1")]
+    pub zcc_adaptive_min_budget_segments: usize,
+    #[structopt(long = "zcc_adaptive_probe_size_segments", default_value = "1")]
+    pub zcc_adaptive_probe_size_segments: usize,
+    #[structopt(long = "zcc_adaptive_max_probe_size_segments", default_value = "64")]
+    pub zcc_adaptive_max_probe_size_segments: usize,
+    #[structopt(long = "zcc_adaptive_probe_interval_millis", default_value = "10000")]
+    pub zcc_adaptive_probe_interval_millis: u64,
+    #[structopt(long = "zcc_adaptive_max_probe_interval_millis", default_value = "60000")]
+    pub zcc_adaptive_max_probe_interval_millis: u64,
+    #[structopt(long = "zcc_adaptive_hit_rate_threshold", default_value = "0.01")]
+    pub zcc_adaptive_hit_rate_threshold: f64,
+    #[structopt(long = "zcc_adaptive_min_samples", default_value = "1000")]
+    pub zcc_adaptive_min_samples: usize,
     #[structopt(long = "record_pinning_map", help = "Whether to record pinning map")]
     pub record_pinning_map: Option<String>,
 }

@@ -6,7 +6,8 @@ use super::{
 use cornflakes_libos::{
     allocator::{MemoryPoolAllocator, MempoolID},
     datapath::{
-        Datapath, DatapathBufferOps, InlineMode, MetadataOps, ReceivedPkt, ZCC_NO_ALGORITHM,
+        Datapath, DatapathBufferOps, InlineMode, MetadataOps, ReceivedPkt, ZCC_COLLECT_STATS,
+        ZCC_NO_ALGORITHM,
         ZCC_PINNING_LIMIT_2MB_PAGES, ZCC_PIN_ON_DEMAND, ZCC_RECORD_PINNING_MAP,
         ZCC_SEGMENT_SIZE_2MB_PAGES, ZCC_SLEEP_DURATION_MILLIS,
     },
@@ -2482,6 +2483,7 @@ where
                 unsafe { ZCC_PIN_ON_DEMAND },
                 unsafe { ZCC_NO_ALGORITHM },
                 unsafe { ZCC_SLEEP_DURATION_MILLIS },
+                unsafe { ZCC_COLLECT_STATS },
                 zcc_priv_info,
                 unsafe { ZCC_RECORD_PINNING_MAP.clone() },
             )?,
@@ -6122,6 +6124,13 @@ where
 
     fn max_scatter_gather_entries() -> usize {
         33
+    }
+
+    fn enable_adaptive_zero_copy_cache(
+        &mut self,
+        config: zero_copy_cache::adaptive_controller::AdaptiveControllerConfig,
+    ) -> Result<()> {
+        self.zero_copy_cache.enable_adaptive_controller(config)
     }
 
     fn initialize_zero_copy_cache_thread(&self) -> Result<()> {

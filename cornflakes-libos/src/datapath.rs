@@ -30,7 +30,21 @@ pub static mut ZCC_SEGMENT_SIZE_2MB_PAGES: usize = 8;
 pub static mut ZCC_PIN_ON_DEMAND: bool = false;
 pub static mut ZCC_SLEEP_DURATION_MILLIS: Duration = Duration::from_millis(1000);
 pub static mut ZCC_NO_ALGORITHM: bool = true;
+pub static mut ZCC_COLLECT_STATS: bool = cfg!(feature = "statscollection");
 pub static mut ZCC_RECORD_PINNING_MAP: Option<String> = None;
+
+/// Enable request-path statistics when adaptive control is requested. The
+/// logging feature remains sufficient for fixed-budget statistics collection.
+pub fn set_zcc_adaptive_enabled(adaptive_enabled: bool) {
+    unsafe {
+        ZCC_COLLECT_STATS = adaptive_enabled || cfg!(feature = "statscollection");
+    }
+    tracing::info!(
+        adaptive_enabled,
+        collect_stats = adaptive_enabled || cfg!(feature = "statscollection"),
+        "Configured ZCC adaptive statistics collection"
+    );
+}
 
 pub fn set_zcc_params(
     zcc_pinning_limit_2mb_pages: usize,
@@ -766,6 +780,13 @@ pub trait Datapath {
     /// Maximum possible packet size
     fn max_packet_size() -> usize {
         9216
+    }
+
+    fn enable_adaptive_zero_copy_cache(
+        &mut self,
+        _config: zero_copy_cache::adaptive_controller::AdaptiveControllerConfig,
+    ) -> Result<()> {
+        bail!("Adaptive zero copy cache is not supported by this datapath")
     }
 
     fn initialize_zero_copy_cache_thread(&self) -> Result<()> {

@@ -5,7 +5,7 @@ const PROFILER_DEPTH: usize = 10;
 
 // global stats collection
 #[cfg(feature = "statscollection")]
-use zero_copy_cache::data_structures::COPY_STATS;
+use zero_copy_cache::data_structures::{CopyStatsSnapshot, COPY_STATS};
 
 use super::super::{
     datapath::{Datapath, PushBufType, ReceivedPkt},
@@ -168,6 +168,8 @@ pub trait ServerSM {
         // stats collection for zero_copy_cache
         #[cfg(feature = "statscollection")]
         let mut _last_stats_printed: Instant = Instant::now();
+        #[cfg(feature = "statscollection")]
+        let mut _last_copy_stats: CopyStatsSnapshot = CopyStatsSnapshot::default();
         let mut _requests_processed_stats = 0;
 
         // run profiler from here
@@ -192,16 +194,17 @@ pub trait ServerSM {
             {
                 if _last_stats_printed.elapsed() > std::time::Duration::from_secs(2) {
                     let d = Instant::now() - _last_stats_printed;
+                    let current_copy_stats = COPY_STATS.lock().unwrap().snapshot();
+                    let copy_stats = current_copy_stats.delta_since(&_last_copy_stats);
                     tracing::info!(
-                        "Server processed {} # of reqs since last dump at rate of {:.2} reqs/s; copy_stats: {:?}",
+                        "Server processed {} # of reqs since last dump at rate of {:.2} reqs/s; copy_stats_since_last_dump: {:?}",
                         _requests_processed_stats,
                         _requests_processed_stats as f64 / d.as_secs_f64(),
-                        COPY_STATS.lock().unwrap(),
+                        copy_stats,
                     );
+                    _last_copy_stats = current_copy_stats;
                     _last_stats_printed = Instant::now();
                     _requests_processed_stats = 0;
-                    let mut copy_stats = COPY_STATS.lock().unwrap();
-                    copy_stats.reset();
                 }
             }
 

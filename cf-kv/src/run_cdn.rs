@@ -30,6 +30,7 @@ macro_rules! run_server_cdn(
         if is_baseline {
             kv_server.run_state_machine_baseline(&mut connection)?;
         } else {
+            init_adaptive_zcc_controller!($opt, $datapath, connection);
             init_zcc_pin_and_unpin_thread!($opt, connection);
             kv_server.run_state_machine(&mut connection)?;
         }
@@ -285,6 +286,54 @@ pub struct CdnOpt {
         default_value = "timestamplru"
     )]
     pub zcc_alg: zero_copy_cache::data_structures::CacheType,
+    #[structopt(
+        long = "zcc_adaptive",
+        help = "Enable adaptive ZCC pinning-budget control",
+        default_value = "false"
+    )]
+    pub zcc_adaptive: bool,
+    #[structopt(
+        long = "zcc_adaptive_min_budget_segments",
+        help = "Minimum adaptive ZCC budget in segments",
+        default_value = "1"
+    )]
+    pub zcc_adaptive_min_budget_segments: usize,
+    #[structopt(
+        long = "zcc_adaptive_probe_size_segments",
+        help = "Initial adaptive probe size in segments",
+        default_value = "1"
+    )]
+    pub zcc_adaptive_probe_size_segments: usize,
+    #[structopt(
+        long = "zcc_adaptive_max_probe_size_segments",
+        help = "Maximum adaptive probe size in segments",
+        default_value = "64"
+    )]
+    pub zcc_adaptive_max_probe_size_segments: usize,
+    #[structopt(
+        long = "zcc_adaptive_probe_interval_millis",
+        help = "Initial adaptive probe interval in milliseconds",
+        default_value = "10000"
+    )]
+    pub zcc_adaptive_probe_interval_millis: u64,
+    #[structopt(
+        long = "zcc_adaptive_max_probe_interval_millis",
+        help = "Maximum adaptive probe interval in milliseconds",
+        default_value = "60000"
+    )]
+    pub zcc_adaptive_max_probe_interval_millis: u64,
+    #[structopt(
+        long = "zcc_adaptive_hit_rate_threshold",
+        help = "Absolute hit-rate deadband for adaptive probes",
+        default_value = "0.01"
+    )]
+    pub zcc_adaptive_hit_rate_threshold: f64,
+    #[structopt(
+        long = "zcc_adaptive_min_samples",
+        help = "Minimum eligible references per adaptive interval",
+        default_value = "1000"
+    )]
+    pub zcc_adaptive_min_samples: usize,
     #[structopt(long = "record_pinning_map", help = "Whether to record pinning map")]
     pub record_pinning_map: Option<String>,
     #[structopt(
