@@ -38,7 +38,7 @@ macro_rules! init_adaptive_zcc_controller(
                 max_probe_interval: std::time::Duration::from_millis(
                     $opt.zcc_adaptive_max_probe_interval_millis,
                 ),
-                hit_rate_threshold: $opt.zcc_adaptive_hit_rate_threshold,
+                baseline_hit_rate_threshold: $opt.zcc_adaptive_hit_rate_threshold,
                 min_samples: $opt.zcc_adaptive_min_samples,
             };
             tracing::info!(

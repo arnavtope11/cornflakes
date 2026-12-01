@@ -309,7 +309,11 @@ pub struct RetwisOpt {
     pub zcc_adaptive: bool,
     #[structopt(long = "zcc_adaptive_min_budget_segments", default_value = "1")]
     pub zcc_adaptive_min_budget_segments: usize,
-    #[structopt(long = "zcc_adaptive_probe_size_segments", default_value = "1")]
+    #[structopt(
+        long = "zcc_adaptive_probe_size_segments",
+        help = "Initial (baseline) adaptive probe size in segments",
+        default_value = "1"
+    )]
     pub zcc_adaptive_probe_size_segments: usize,
     #[structopt(long = "zcc_adaptive_max_probe_size_segments", default_value = "64")]
     pub zcc_adaptive_max_probe_size_segments: usize,
@@ -317,7 +321,11 @@ pub struct RetwisOpt {
     pub zcc_adaptive_probe_interval_millis: u64,
     #[structopt(long = "zcc_adaptive_max_probe_interval_millis", default_value = "60000")]
     pub zcc_adaptive_max_probe_interval_millis: u64,
-    #[structopt(long = "zcc_adaptive_hit_rate_threshold", default_value = "0.01")]
+    #[structopt(
+        long = "zcc_adaptive_hit_rate_threshold",
+        help = "Baseline hit-rate threshold for the initial adaptive probe; scales with probe size",
+        default_value = "0.01"
+    )]
     pub zcc_adaptive_hit_rate_threshold: f64,
     #[structopt(long = "zcc_adaptive_min_samples", default_value = "1000")]
     pub zcc_adaptive_min_samples: usize,

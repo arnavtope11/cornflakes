@@ -300,7 +300,7 @@ pub struct CdnOpt {
     pub zcc_adaptive_min_budget_segments: usize,
     #[structopt(
         long = "zcc_adaptive_probe_size_segments",
-        help = "Initial adaptive probe size in segments",
+        help = "Initial (baseline) adaptive probe size in segments",
         default_value = "1"
     )]
     pub zcc_adaptive_probe_size_segments: usize,
@@ -324,7 +324,7 @@ pub struct CdnOpt {
     pub zcc_adaptive_max_probe_interval_millis: u64,
     #[structopt(
         long = "zcc_adaptive_hit_rate_threshold",
-        help = "Absolute hit-rate deadband for adaptive probes",
+        help = "Baseline hit-rate threshold for the initial adaptive probe; scales with probe size",
         default_value = "0.01"
     )]
     pub zcc_adaptive_hit_rate_threshold: f64,
