@@ -326,7 +326,7 @@ pub struct YCSBOpt {
         default_value = "timestamplru"
     )]
     pub zcc_alg: zero_copy_cache::data_structures::CacheType,
-    #[structopt(long = "zcc_adaptive", help = "Enable adaptive ZCC pinning-budget control", default_value = "false")]
+    #[structopt(long = "zcc_adaptive", help = "Enable adaptive ZCC pinning-budget control")]
     pub zcc_adaptive: bool,
     #[structopt(long = "zcc_adaptive_min_budget_segments", default_value = "1")]
     pub zcc_adaptive_min_budget_segments: usize,
