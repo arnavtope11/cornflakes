@@ -36,6 +36,10 @@ void custom_mlx5_process_completion(uint16_t wqe_idx, struct custom_mlx5_txq *v,
         // reduce refcnt or free data
         NETPERF_DEBUG("Index %lu, Processing completion for mempool %p, data %p, refcnt_index %lu; cur refcnt: %u, cur allocated: %lu", i, curr->mempool, curr->info.data, refcnt_index, curr->mempool->ref_counts[refcnt_index], curr->mempool->allocated);
         custom_mlx5_refcnt_update_or_free(curr->mempool, curr->info.data, refcnt_index, -1);
+        if (i > 0 && completion_callback != NULL) {
+            char *buffer_front = custom_mlx5_mempool_get_buffer_front(curr->mempool, refcnt_index);
+            completion_callback(zcc, buffer_front, curr->mempool->item_len);
+        }
     }
     // advance the sq_head
     v->true_cq_head += transmission->info.metadata.num_wqes;
