@@ -58,6 +58,45 @@ def extend_with_zcc_parameters(parser):
             dest="zcc_pinning_frequency",
             help="Frequency of pinning unpinning thread in milliseconds",
             default=1000)
+    parser.add_argument("--zcc_adaptive",
+            dest="zcc_adaptive",
+            action="store_true",
+            help="Enable adaptive ZCC pinning-budget control")
+    parser.add_argument("--zcc_adaptive_min_budget_segments",
+            dest="zcc_adaptive_min_budget_segments",
+            type=int,
+            default=1,
+            help="Minimum adaptive ZCC budget in segments")
+    parser.add_argument("--zcc_adaptive_probe_size_segments",
+            dest="zcc_adaptive_probe_size_segments",
+            type=int,
+            default=1,
+            help="Initial adaptive probe size in segments")
+    parser.add_argument("--zcc_adaptive_max_probe_size_segments",
+            dest="zcc_adaptive_max_probe_size_segments",
+            type=int,
+            default=64,
+            help="Maximum adaptive probe size in segments")
+    parser.add_argument("--zcc_adaptive_probe_interval_millis",
+            dest="zcc_adaptive_probe_interval_millis",
+            type=int,
+            default=10000,
+            help="Initial adaptive probe interval in milliseconds")
+    parser.add_argument("--zcc_adaptive_max_probe_interval_millis",
+            dest="zcc_adaptive_max_probe_interval_millis",
+            type=int,
+            default=60000,
+            help="Maximum adaptive probe interval in milliseconds")
+    parser.add_argument("--zcc_adaptive_hit_rate_threshold",
+            dest="zcc_adaptive_hit_rate_threshold",
+            type=float,
+            default=0.01,
+            help="Baseline hit-rate threshold for the initial adaptive probe")
+    parser.add_argument("--zcc_adaptive_min_samples",
+            dest="zcc_adaptive_min_samples",
+            type=int,
+            default=1000,
+            help="Minimum eligible references per adaptive interval")
     return parser
 
 class ExtraZccParameters(object):
@@ -67,7 +106,15 @@ class ExtraZccParameters(object):
             zcc_segment_size=None,
             register_at_start=False,
             zcc_pinning_frequency=None,
-            num_pages_per_mempool=64):
+            num_pages_per_mempool=64,
+            zcc_adaptive=False,
+            zcc_adaptive_min_budget_segments=None,
+            zcc_adaptive_probe_size_segments=None,
+            zcc_adaptive_max_probe_size_segments=None,
+            zcc_adaptive_probe_interval_millis=None,
+            zcc_adaptive_max_probe_interval_millis=None,
+            zcc_adaptive_hit_rate_threshold=None,
+            zcc_adaptive_min_samples=None):
         ## initialize default cornflakes parameters
         self.extra_serialization_params = ExtraSerializationParameters(
                 "cornflakes-dynamic",
@@ -77,7 +124,18 @@ class ExtraZccParameters(object):
                 512
             )
         self.num_pages_per_mempool = num_pages_per_mempool
+        self.zcc_adaptive = False
+        self.zcc_adaptive_min_budget_segments = None
+        self.zcc_adaptive_probe_size_segments = None
+        self.zcc_adaptive_max_probe_size_segments = None
+        self.zcc_adaptive_probe_interval_millis = None
+        self.zcc_adaptive_max_probe_interval_millis = None
+        self.zcc_adaptive_hit_rate_threshold = None
+        self.zcc_adaptive_min_samples = None
         if system == "vanilla_cornflakes":
+            if zcc_adaptive:
+                utils.error("Adaptive ZCC requires a normal cache algorithm")
+                exit(1)
             self._system = "vanilla_cornflakes"
             self.register_at_start=True
             self.zcc_pin_on_demand =False
@@ -91,6 +149,9 @@ class ExtraZccParameters(object):
             ## for this version, pinning frequency doesn't matter
             self.zcc_pinning_frequency=DEFAULT_PINNING_FREQUENCY
         elif system == "cornflakes_copy":
+            if zcc_adaptive:
+                utils.error("Adaptive ZCC requires a normal cache algorithm")
+                exit(1)
             self._system = "cornflakes_copy"
             self.register_at_start=True
             self.zcc_pin_on_demand =False
@@ -111,6 +172,9 @@ class ExtraZccParameters(object):
             ## for this version, pinning frequency doesn't matter
             self.zcc_pinning_frequency=DEFAULT_PINNING_FREQUENCY
         elif system == "zcc_on_demand":
+            if zcc_adaptive:
+                utils.error("Adaptive ZCC is not supported with pin-on-demand")
+                exit(1)
             ## need to provide segment size and pinning limit
             self._system = "zcc_on_demand"
             self.register_at_start=register_at_start
@@ -155,8 +219,78 @@ class ExtraZccParameters(object):
             else:
                 utils.error("Must provide non-null value for zcc_pinning_frequency")
                 exit(1)
+            self.zcc_adaptive = bool(zcc_adaptive)
+            if self.zcc_adaptive:
+                self.zcc_adaptive_min_budget_segments = int(
+                        1 if zcc_adaptive_min_budget_segments is None else
+                        zcc_adaptive_min_budget_segments)
+                self.zcc_adaptive_probe_size_segments = int(
+                        1 if zcc_adaptive_probe_size_segments is None else
+                        zcc_adaptive_probe_size_segments)
+                self.zcc_adaptive_max_probe_size_segments = int(
+                        64 if zcc_adaptive_max_probe_size_segments is None else
+                        zcc_adaptive_max_probe_size_segments)
+                self.zcc_adaptive_probe_interval_millis = int(
+                        10000 if zcc_adaptive_probe_interval_millis is None else
+                        zcc_adaptive_probe_interval_millis)
+                self.zcc_adaptive_max_probe_interval_millis = int(
+                        60000 if zcc_adaptive_max_probe_interval_millis is None else
+                        zcc_adaptive_max_probe_interval_millis)
+                self.zcc_adaptive_hit_rate_threshold = float(
+                        0.01 if zcc_adaptive_hit_rate_threshold is None else
+                        zcc_adaptive_hit_rate_threshold)
+                self.zcc_adaptive_min_samples = int(
+                        1000 if zcc_adaptive_min_samples is None else
+                        zcc_adaptive_min_samples)
         else:
             utils.error(f"Running unknown system: {system}")
+            exit(1)
+
+        self.validate_adaptive_parameters()
+
+    def validate_adaptive_parameters(self):
+        if not self.zcc_adaptive:
+            return
+        if self.zcc_alg == "noalg" or self.zcc_pin_on_demand:
+            utils.error("Adaptive ZCC requires a normal cache algorithm")
+            exit(1)
+        if self.zcc_segment_size <= 0:
+            utils.error("Adaptive ZCC requires a positive segment size")
+            exit(1)
+        if self.zcc_pinning_limit <= 0 or \
+                self.zcc_pinning_limit % self.zcc_segment_size != 0:
+            utils.error("Adaptive ZCC pinning limit must be a positive "
+                        "multiple of the segment size")
+            exit(1)
+        max_budget_segments = self.zcc_pinning_limit // self.zcc_segment_size
+        if not 0 <= self.zcc_adaptive_min_budget_segments <= \
+                max_budget_segments:
+            utils.error("Adaptive ZCC minimum budget is outside the "
+                        "configured budget")
+            exit(1)
+        if self.zcc_adaptive_probe_size_segments <= 0 or \
+                self.zcc_adaptive_probe_size_segments > \
+                self.zcc_adaptive_max_probe_size_segments:
+            utils.error("Adaptive ZCC initial probe size is invalid")
+            exit(1)
+        if self.zcc_adaptive_probe_interval_millis <= 0 or \
+                self.zcc_adaptive_probe_interval_millis > \
+                self.zcc_adaptive_max_probe_interval_millis:
+            utils.error("Adaptive ZCC probe interval is invalid")
+            exit(1)
+        if not 0.0 <= self.zcc_adaptive_hit_rate_threshold <= 1.0:
+            utils.error("Adaptive ZCC hit-rate threshold must be in [0, 1]")
+            exit(1)
+        if self.zcc_adaptive_min_samples <= 0:
+            utils.error("Adaptive ZCC minimum sample count must be positive")
+            exit(1)
+        max_probe_distance = min(
+                self.zcc_adaptive_max_probe_size_segments,
+                max_budget_segments - self.zcc_adaptive_min_budget_segments)
+        maximum_effective_threshold = self.zcc_adaptive_hit_rate_threshold * \
+                max_probe_distance / self.zcc_adaptive_probe_size_segments
+        if maximum_effective_threshold > 1.0:
+            utils.error("Adaptive ZCC scaled hit-rate threshold exceeds 1")
             exit(1)
 
     @property
@@ -181,6 +315,25 @@ class ExtraZccParameters(object):
                 ret["zcc_pin_on_demand"] = " --zcc_pin_on_demand"
             ret["zcc_sleep_duration"] = self.zcc_pinning_frequency
             ret["zcc_alg"] = self.zcc_alg
+            if self.zcc_adaptive:
+                ret["zcc_adaptive_args"] = \
+                        " --zcc_adaptive" \
+                        f" --zcc_adaptive_min_budget_segments " \
+                        f"{self.zcc_adaptive_min_budget_segments}" \
+                        f" --zcc_adaptive_probe_size_segments " \
+                        f"{self.zcc_adaptive_probe_size_segments}" \
+                        f" --zcc_adaptive_max_probe_size_segments " \
+                        f"{self.zcc_adaptive_max_probe_size_segments}" \
+                        f" --zcc_adaptive_probe_interval_millis " \
+                        f"{self.zcc_adaptive_probe_interval_millis}" \
+                        f" --zcc_adaptive_max_probe_interval_millis " \
+                        f"{self.zcc_adaptive_max_probe_interval_millis}" \
+                        f" --zcc_adaptive_hit_rate_threshold " \
+                        f"{self.zcc_adaptive_hit_rate_threshold}" \
+                        f" --zcc_adaptive_min_samples " \
+                        f"{self.zcc_adaptive_min_samples}"
+            else:
+                ret["zcc_adaptive_args"] = ""
 
     def __str__(self):
         return f"pages_per_mempool: {self.num_pages_per_mempool}, "\
@@ -188,7 +341,14 @@ class ExtraZccParameters(object):
                 f"pinning_limit_2mb: {self.zcc_pinning_limit}, "\
                 f"pin_on_demand: {self.zcc_pin_on_demand}, "\
                 f"pinning_frequency_millis: {self.zcc_pinning_frequency}, "\
-                f"zcc_alg: {self.zcc_alg}"
+                f"zcc_alg: {self.zcc_alg}, "\
+                f"adaptive: {self.zcc_adaptive}, "\
+                f"adaptive_probe_size_segments: "\
+                f"{self.zcc_adaptive_probe_size_segments}, "\
+                f"adaptive_probe_interval_millis: "\
+                f"{self.zcc_adaptive_probe_interval_millis}, "\
+                f"adaptive_hit_rate_threshold: "\
+                f"{self.zcc_adaptive_hit_rate_threshold}"
     def get_iteration_params(self):
         return ["num_pages_per_mempool", 
                 "register_at_start",
@@ -196,6 +356,14 @@ class ExtraZccParameters(object):
                 "segment_size_2mb_pages",
                 "pin_on_demand",
                 "pinning_frequency_millis",
+                "adaptive",
+                "adaptive_min_budget_segments",
+                "adaptive_probe_size_segments",
+                "adaptive_max_probe_size_segments",
+                "adaptive_probe_interval_millis",
+                "adaptive_max_probe_interval_millis",
+                "adaptive_hit_rate_threshold",
+                "adaptive_min_samples",
                 ]
     def get_iteration_params_values(self):
         return {"num_pages_per_mempool": self.num_pages_per_mempool, 
@@ -204,6 +372,20 @@ class ExtraZccParameters(object):
                 "segment_size_2mb_pages": self.zcc_segment_size,
                 "pin_on_demand": self.zcc_pin_on_demand,
                 "pinning_frequency_millis": self.zcc_pinning_frequency,
+                "adaptive": self.zcc_adaptive,
+                "adaptive_min_budget_segments": \
+                        self.zcc_adaptive_min_budget_segments,
+                "adaptive_probe_size_segments": \
+                        self.zcc_adaptive_probe_size_segments,
+                "adaptive_max_probe_size_segments": \
+                        self.zcc_adaptive_max_probe_size_segments,
+                "adaptive_probe_interval_millis": \
+                        self.zcc_adaptive_probe_interval_millis,
+                "adaptive_max_probe_interval_millis": \
+                        self.zcc_adaptive_max_probe_interval_millis,
+                "adaptive_hit_rate_threshold": \
+                        self.zcc_adaptive_hit_rate_threshold,
+                "adaptive_min_samples": self.zcc_adaptive_min_samples,
                 }
     def get_num_pages_per_mempool_str(self):
         return f"pp_mempool_{self.num_pages_per_mempool}"
@@ -217,14 +399,22 @@ class ExtraZccParameters(object):
         return f"pin_on_demand_{self.zcc_pin_on_demand}"
     def get_pinning_frequency_str(self):
         return f"pinning_frequency_{self.zcc_pinning_frequency}_millis"
+    def get_adaptive_subfolder(self):
+        return Path(
+                f"adaptive_probe_{self.zcc_adaptive_probe_size_segments}",
+                f"adaptive_interval_{self.zcc_adaptive_probe_interval_millis}",
+                f"adaptive_threshold_{self.zcc_adaptive_hit_rate_threshold}")
 
     def get_subfolder(self):
-            return Path(self.get_segment_size_str())/\
+            path = Path(self.get_segment_size_str())/\
                 self.get_pinning_limit_str()/\
                 self.get_pinning_frequency_str()/\
                 self.get_register_at_start_str()/\
                 self.get_pin_on_demand_str()/\
                 self.get_num_pages_per_mempool_str()
+            if self.zcc_adaptive:
+                path = path / self.get_adaptive_subfolder()
+            return path
 
     
 def extend_with_serialization_parameters(parser):

@@ -11,6 +11,7 @@ import time
 import pandas as pd
 import numpy as np
 import collections
+import itertools
 STRIP_THRESHOLD = 0.03
 SERIALIZATION_LIBRARIES = ["cornflakes-dynamic", "cornflakes1c-dynamic",
                            "capnproto", "flatbuffers", "protobuf"]
@@ -365,11 +366,11 @@ class ZccCdnBench(runner.Experiment):
         """
         Returns parsed ZccCdnExpInfo from exp_string.
         Should be formatted as:
-        register_at_start = {1|0}, pinning_limit = {}, segment_size = {}, pinning_frequency = {}
+        register_at_start = {1|0}, pinning_limit = {}, segment_size = {:d}, pinning_frequency = {}
         max_num_lines = {}, key_size = {}, 
         """
         try:
-            parse_result = parse.parse("register_at_start = {:d}, pinning_limit = {:d}, segment_size = {}, pinning_frequency = {}", exp_string)
+            parse_result = parse.parse("register_at_start = {:d}, pinning_limit = {:d}, segment_size = {:d}, pinning_frequency = {}", exp_string)
             register_at_start = True
             if parse_result[0] == 0:
                 register_at_start = False
@@ -396,7 +397,21 @@ class ZccCdnBench(runner.Experiment):
                     zcc_pinning_limit=total_args.zcc_pinning_budget,
                     zcc_segment_size=total_args.zcc_segment_size,
                     register_at_start=total_args.zcc_register_at_start,
-                    zcc_pinning_frequency=total_args.zcc_pinning_frequency)
+                    zcc_pinning_frequency=total_args.zcc_pinning_frequency,
+                    zcc_adaptive=total_args.zcc_adaptive,
+                    zcc_adaptive_min_budget_segments=
+                        total_args.zcc_adaptive_min_budget_segments,
+                    zcc_adaptive_probe_size_segments=
+                        total_args.zcc_adaptive_probe_size_segments,
+                    zcc_adaptive_max_probe_size_segments=
+                        total_args.zcc_adaptive_max_probe_size_segments,
+                    zcc_adaptive_probe_interval_millis=
+                        total_args.zcc_adaptive_probe_interval_millis,
+                    zcc_adaptive_max_probe_interval_millis=
+                        total_args.zcc_adaptive_max_probe_interval_millis,
+                    zcc_adaptive_hit_rate_threshold=
+                        total_args.zcc_adaptive_hit_rate_threshold,
+                    zcc_adaptive_min_samples=total_args.zcc_adaptive_min_samples)
             client_rates = [(total_args.rate, total_args.num_clients)]
             it = ZccCdnIteration(
                     client_rates,
@@ -432,30 +447,97 @@ class ZccCdnBench(runner.Experiment):
             systems = utils.yaml_get(loop_yaml, "systems")
             num_pages_per_mempool = utils.yaml_get(loop_yaml, "num_pages_per_mempool")
             max_rates_dict = self.parse_max_rates(utils.yaml_get(loop_yaml, "max_rates"))
+
+            adaptive_enabled = bool(loop_yaml.get("zcc_adaptive", False))
+            configured_adaptive_systems = loop_yaml.get(
+                    "zcc_adaptive_systems")
+            if configured_adaptive_systems is None:
+                adaptive_systems = {
+                        system for system in systems
+                        if system.startswith("zcc_cornflakes_")
+                }
+            elif isinstance(configured_adaptive_systems, (list, tuple)):
+                adaptive_systems = set(configured_adaptive_systems)
+            else:
+                adaptive_systems = {configured_adaptive_systems}
+
+            def loop_values(name, default):
+                value = loop_yaml.get(name, default)
+                if isinstance(value, (list, tuple)):
+                    return value
+                return [value]
+
+            adaptive_min_budget_segments = loop_yaml.get(
+                    "zcc_adaptive_min_budget_segments", 1)
+            adaptive_max_probe_size_segments = loop_yaml.get(
+                    "zcc_adaptive_max_probe_size_segments", 64)
+            adaptive_max_probe_interval_millis = loop_yaml.get(
+                    "zcc_adaptive_max_probe_interval_millis", 60000)
+            adaptive_min_samples = loop_yaml.get(
+                    "zcc_adaptive_min_samples", 1000)
+
             for trial in range(num_trials):
                 for system in systems:
+                    system_adaptive = adaptive_enabled and \
+                            system in adaptive_systems
+                    if system_adaptive:
+                        adaptive_configs = list(itertools.product(
+                                loop_values(
+                                    "zcc_adaptive_probe_size_segments", 1),
+                                loop_values(
+                                    "zcc_adaptive_probe_interval_millis", 10000),
+                                loop_values(
+                                    "zcc_adaptive_hit_rate_threshold", 0.01)))
+                    else:
+                        # Keep fixed systems as one configuration and leave
+                        # adaptive fields unset in their metadata and command.
+                        adaptive_configs = [(None, None, None)]
                     for rate_percentage in rate_percentages:
                         for zcckvexp in max_rates_dict:
-                            max_rate = max_rates_dict[zcckvexp]
-                            rate = int(float(max_rate) * rate_percentage)
-                            client_rates = [(rate, num_clients)]
-                            extra_zcc_params = runner.ExtraZccParameters(system,
-                                    zcc_pinning_limit=zcckvexp.pinning_limit,
-                                    zcc_segment_size=zcckvexp.segment_size,
-                                    register_at_start=zcckvexp.register_at_start,
-                                    zcc_pinning_frequency=zcckvexp.pinning_frequency,
-                                    num_pages_per_mempool=num_pages_per_mempool)
-                            it = ZccCdnIteration(
-                                    client_rates,
-                                    key_size,
-                                    total_args.trace_file,
-                                    max_num_lines,
-                                    num_threads,
-                                    extra_zcc_params,
-                                    total_args.log_keys,
-                                    total_args.log_pinning_map,
-                                    trial = trial)
-                            ret.append(it)
+                            for probe_size_segments, probe_interval_millis, \
+                                    hit_rate_threshold in adaptive_configs:
+                                max_rate = max_rates_dict[zcckvexp]
+                                rate = int(float(max_rate) * rate_percentage)
+                                client_rates = [(rate, num_clients)]
+                                extra_zcc_params = runner.ExtraZccParameters(
+                                        system,
+                                        zcc_pinning_limit=zcckvexp.pinning_limit,
+                                        zcc_segment_size=zcckvexp.segment_size,
+                                        register_at_start=zcckvexp.register_at_start,
+                                        zcc_pinning_frequency=
+                                            zcckvexp.pinning_frequency,
+                                        num_pages_per_mempool=
+                                            num_pages_per_mempool,
+                                        zcc_adaptive=system_adaptive,
+                                        zcc_adaptive_min_budget_segments=(
+                                            adaptive_min_budget_segments
+                                            if system_adaptive else None),
+                                        zcc_adaptive_probe_size_segments=
+                                            probe_size_segments,
+                                        zcc_adaptive_max_probe_size_segments=(
+                                            adaptive_max_probe_size_segments
+                                            if system_adaptive else None),
+                                        zcc_adaptive_probe_interval_millis=
+                                            probe_interval_millis,
+                                        zcc_adaptive_max_probe_interval_millis=(
+                                            adaptive_max_probe_interval_millis
+                                            if system_adaptive else None),
+                                        zcc_adaptive_hit_rate_threshold=
+                                            hit_rate_threshold,
+                                        zcc_adaptive_min_samples=(
+                                            adaptive_min_samples
+                                            if system_adaptive else None))
+                                it = ZccCdnIteration(
+                                        client_rates,
+                                        key_size,
+                                        total_args.trace_file,
+                                        max_num_lines,
+                                        num_threads,
+                                        extra_zcc_params,
+                                        total_args.log_keys,
+                                        total_args.log_pinning_map,
+                                        trial = trial)
+                                ret.append(it)
             return ret
     
     def add_specific_args(self, parser, namespace):
