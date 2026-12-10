@@ -9,6 +9,7 @@ use cornflakes_libos::{
         Datapath, DatapathBufferOps, InlineMode, MetadataOps, ReceivedPkt, ZCC_COLLECT_STATS,
         ZCC_NO_ALGORITHM,
         ZCC_PINNING_LIMIT_2MB_PAGES, ZCC_PIN_ON_DEMAND, ZCC_RECORD_PINNING_MAP,
+        ZCC_RECORD_PINNED_MEMORY_STATS,
         ZCC_SEGMENT_SIZE_2MB_PAGES, ZCC_SLEEP_DURATION_MILLIS,
     },
     dynamic_rcsga_hybrid_hdr::HybridArenaRcSgaHdr,
@@ -2462,6 +2463,18 @@ where
         let allocator = MemoryPoolAllocator::new(rx_mempool, tx_mempool)?;
         let zcc_priv_info = context.get_global_context_rc();
 
+        let zero_copy_cache = ZeroCopyCache::new(
+            unsafe { ZCC_PINNING_LIMIT_2MB_PAGES } * PGSIZE_2MB,
+            unsafe { ZCC_SEGMENT_SIZE_2MB_PAGES } * PGSIZE_2MB,
+            unsafe { ZCC_PIN_ON_DEMAND },
+            unsafe { ZCC_NO_ALGORITHM },
+            unsafe { ZCC_SLEEP_DURATION_MILLIS },
+            unsafe { ZCC_COLLECT_STATS },
+            zcc_priv_info,
+            unsafe { ZCC_RECORD_PINNING_MAP.clone() },
+            unsafe { ZCC_RECORD_PINNED_MEMORY_STATS.clone() },
+        )?;
+
         Ok(Mlx5Connection {
             thread_context: context,
             mode,
@@ -2477,16 +2490,7 @@ where
             first_ctrl_seg: ptr::null_mut(),
             mbuf_metadatas: Default::default(),
             header_buffer: vec![0u8; Self::max_packet_size()],
-            zero_copy_cache: ZeroCopyCache::new(
-                unsafe { ZCC_PINNING_LIMIT_2MB_PAGES } * PGSIZE_2MB,
-                unsafe { ZCC_SEGMENT_SIZE_2MB_PAGES } * PGSIZE_2MB,
-                unsafe { ZCC_PIN_ON_DEMAND },
-                unsafe { ZCC_NO_ALGORITHM },
-                unsafe { ZCC_SLEEP_DURATION_MILLIS },
-                unsafe { ZCC_COLLECT_STATS },
-                zcc_priv_info,
-                unsafe { ZCC_RECORD_PINNING_MAP.clone() },
-            )?,
+            zero_copy_cache,
         })
     }
 

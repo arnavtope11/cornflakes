@@ -336,6 +336,11 @@ pub struct CdnOpt {
     #[structopt(long = "record_pinning_map", help = "Whether to record pinning map")]
     pub record_pinning_map: Option<String>,
     #[structopt(
+        long = "record_pinned_memory_stats",
+        help = "Write per-reconciliation pinned-memory statistics CSV"
+    )]
+    pub record_pinned_memory_stats: Option<String>,
+    #[structopt(
         long = "record_key_mappings",
         help = "Whether to record the key mappings"
     )]

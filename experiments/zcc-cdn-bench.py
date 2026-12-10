@@ -171,11 +171,17 @@ class ZccCdnIteration(runner.Iteration):
             ret["mode"] = "server"
             ret["log_keys"] = ""
             ret["log_pinning_map"] = ""
+            ret["log_pinned_memory_stats"] = ""
             if self.log_keys:
                 # must match what is in experiment yaml
                 ret["log_keys"] = f" --record_key_mappings {folder_name}/{host}_keymappings.log"
             if self.log_pinning_map:
                 ret["log_pinning_map"] = f" --record_pinning_map {folder_name}/{host}_pinning.log"
+            if self.system.startswith("zcc_cornflakes_"):
+                ret["log_pinned_memory_stats"] = (
+                    f" --record_pinned_memory_stats "
+                    f"{folder_name}/{host}_pinned_memory_stats.csv"
+                )
         elif program == "start_client":
             host_options = self.get_iteration_clients(
                     host_type_map["client"])
@@ -194,6 +200,96 @@ class ZccCdnIteration(runner.Iteration):
             utils.error("Unknown program name: {}".format(program))
             exit(1)
         return ret
+
+    def _pinned_memory_summary(self, local_folder):
+        """Summarize physical pinned-memory samples written by the server.
+
+        The CDN experiment has one ZCC server. If more than one matching file
+        is present, samples are combined so the same analysis path remains
+        usable for multi-server configurations. Runs without a sampler file
+        return zero-valued fields rather than being mistaken for measurements.
+        """
+        summary = {
+            "pinned_memory_samples": 0,
+        }
+        for statistic in ("avg", "median", "p95", "p99"):
+            summary["{}_pinned_segments".format(statistic)] = 0.0
+            summary["{}_pinned_gib".format(statistic)] = 0.0
+            summary["{}_pinned_fraction_of_budget".format(statistic)] = 0.0
+
+        sample_paths = sorted(Path(local_folder).glob(
+            "*_pinned_memory_stats.csv"))
+        if not sample_paths:
+            return summary
+
+        frames = []
+        for sample_path in sample_paths:
+            try:
+                frame = pd.read_csv(sample_path)
+            except Exception as error:
+                utils.warn("Could not read pinned-memory samples from {}: {}"
+                           .format(sample_path, error))
+                continue
+            required_columns = {
+                "actual_pinned_segments",
+                "eligible_count",
+            }
+            if not required_columns.issubset(frame.columns):
+                utils.warn("Pinned-memory sample file {} is missing required "
+                           "columns".format(sample_path))
+                continue
+            frames.append(frame)
+
+        if not frames:
+            return summary
+
+        samples = pd.concat(frames, ignore_index=True)
+        samples["actual_pinned_segments"] = pd.to_numeric(
+            samples["actual_pinned_segments"], errors="coerce")
+        samples["eligible_count"] = pd.to_numeric(
+            samples["eligible_count"], errors="coerce").fillna(0)
+        samples = samples.dropna(subset=["actual_pinned_segments"])
+        if samples.empty:
+            return summary
+
+        # Trim idle reconciliation passes when request-path statistics are
+        # available. The first active pass is retained because it includes the
+        # physical pinning ramp-up that precedes steady request traffic.
+        active_rows = np.flatnonzero(
+            samples["eligible_count"].to_numpy() > 0)
+        if active_rows.size > 0:
+            samples = samples.iloc[active_rows[0]:active_rows[-1] + 1]
+
+        pinned_segments = samples["actual_pinned_segments"].to_numpy(
+            dtype=float)
+        if pinned_segments.size == 0:
+            return summary
+
+        segment_size_pages = self.extra_zcc_params.zcc_segment_size
+        segment_bytes = segment_size_pages * 2 * 1024 * 1024
+        max_budget_segments = 0
+        if segment_size_pages:
+            max_budget_segments = (
+                self.extra_zcc_params.zcc_pinning_limit // segment_size_pages
+            )
+
+        summary["pinned_memory_samples"] = int(pinned_segments.size)
+        quantiles = {
+            "avg": float(np.mean(pinned_segments)),
+            "median": float(np.percentile(pinned_segments, 50)),
+            "p95": float(np.percentile(pinned_segments, 95)),
+            "p99": float(np.percentile(pinned_segments, 99)),
+        }
+        for statistic, value in quantiles.items():
+            summary["{}_pinned_segments".format(statistic)] = value
+            summary["{}_pinned_gib".format(statistic)] = (
+                value * segment_bytes / float(1024 ** 3)
+            )
+            if max_budget_segments:
+                summary["{}_pinned_fraction_of_budget".format(statistic)] = (
+                    value / float(max_budget_segments)
+                )
+        return summary
     
     
     def calculate_iteration_stats(self, local_folder, client_file_list,
@@ -263,6 +359,7 @@ class ZccCdnIteration(runner.Iteration):
         iteration_params["p95"] = histogram.value_at_quantile(0.95) / float(1000)
         iteration_params["p99"] = histogram.value_at_quantile(0.99) / float(1000)
         iteration_params["p999"] = histogram.value_at_quantile(0.999) / float(1000)
+        iteration_params.update(self._pinned_memory_summary(local_folder))
 
         format_string_params = ["{{{}}}".format(x) for x in
                 self.get_csv_header()]
@@ -335,6 +432,17 @@ class ZccCdnIteration(runner.Iteration):
         csv_order.extend(["achieved_load_pps", "achieved_load_pps_sent",
         "percent_achieved_rate", "avg", "median", "p75", "p80", "p85",
         "p90", "p95", "p99", "p999"])
+        csv_order.extend([
+            "pinned_memory_samples",
+            "avg_pinned_segments", "median_pinned_segments",
+            "p95_pinned_segments", "p99_pinned_segments",
+            "avg_pinned_gib", "median_pinned_gib",
+            "p95_pinned_gib", "p99_pinned_gib",
+            "avg_pinned_fraction_of_budget",
+            "median_pinned_fraction_of_budget",
+            "p95_pinned_fraction_of_budget",
+            "p99_pinned_fraction_of_budget",
+        ])
         csv_order.extend(self.get_bucket_list())
         return csv_order
 
