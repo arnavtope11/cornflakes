@@ -177,7 +177,8 @@ class ZccCdnIteration(runner.Iteration):
                 ret["log_keys"] = f" --record_key_mappings {folder_name}/{host}_keymappings.log"
             if self.log_pinning_map:
                 ret["log_pinning_map"] = f" --record_pinning_map {folder_name}/{host}_pinning.log"
-            if self.system.startswith("zcc_cornflakes_"):
+            if (self.system.startswith("zcc_cornflakes_") or
+                    self.system == "zcc_full_budget_mfu"):
                 ret["log_pinned_memory_stats"] = (
                     f" --record_pinned_memory_stats "
                     f"{folder_name}/{host}_pinned_memory_stats.csv"
@@ -210,6 +211,8 @@ class ZccCdnIteration(runner.Iteration):
         return zero-valued fields rather than being mistaken for measurements.
         """
         summary = {
+            "total_store_segments": 0.0,
+            "effective_budget_segments": 0.0,
             "pinned_memory_samples": 0,
         }
         for statistic in ("avg", "median", "p95", "p99"):
@@ -233,6 +236,8 @@ class ZccCdnIteration(runner.Iteration):
             required_columns = {
                 "actual_pinned_segments",
                 "eligible_count",
+                "max_target_segments",
+                "total_store_segments",
             }
             if not required_columns.issubset(frame.columns):
                 utils.warn("Pinned-memory sample file {} is missing required "
@@ -248,7 +253,15 @@ class ZccCdnIteration(runner.Iteration):
             samples["actual_pinned_segments"], errors="coerce")
         samples["eligible_count"] = pd.to_numeric(
             samples["eligible_count"], errors="coerce").fillna(0)
-        samples = samples.dropna(subset=["actual_pinned_segments"])
+        samples["max_target_segments"] = pd.to_numeric(
+            samples["max_target_segments"], errors="coerce")
+        samples["total_store_segments"] = pd.to_numeric(
+            samples["total_store_segments"], errors="coerce")
+        samples = samples.dropna(subset=[
+            "actual_pinned_segments",
+            "max_target_segments",
+            "total_store_segments",
+        ])
         if samples.empty:
             return summary
 
@@ -267,12 +280,17 @@ class ZccCdnIteration(runner.Iteration):
 
         segment_size_pages = self.extra_zcc_params.zcc_segment_size
         segment_bytes = segment_size_pages * 2 * 1024 * 1024
-        max_budget_segments = 0
-        if segment_size_pages:
-            max_budget_segments = (
-                self.extra_zcc_params.zcc_pinning_limit // segment_size_pages
-            )
+        # The configured budget is a capacity, so it may exceed the actual
+        # store size (as it does for a full-budget reference). Clamp it to the
+        # number of allocated ZCC segments before calculating occupancy.
+        total_store_segments = float(samples["total_store_segments"].max())
+        configured_budget_segments = float(
+            samples["max_target_segments"].max())
+        effective_budget_segments = min(
+            configured_budget_segments, total_store_segments)
 
+        summary["total_store_segments"] = total_store_segments
+        summary["effective_budget_segments"] = effective_budget_segments
         summary["pinned_memory_samples"] = int(pinned_segments.size)
         quantiles = {
             "avg": float(np.mean(pinned_segments)),
@@ -285,9 +303,9 @@ class ZccCdnIteration(runner.Iteration):
             summary["{}_pinned_gib".format(statistic)] = (
                 value * segment_bytes / float(1024 ** 3)
             )
-            if max_budget_segments:
+            if effective_budget_segments > 0:
                 summary["{}_pinned_fraction_of_budget".format(statistic)] = (
-                    value / float(max_budget_segments)
+                    value / effective_budget_segments
                 )
         return summary
     
@@ -433,6 +451,8 @@ class ZccCdnIteration(runner.Iteration):
         "percent_achieved_rate", "avg", "median", "p75", "p80", "p85",
         "p90", "p95", "p99", "p999"])
         csv_order.extend([
+            "total_store_segments",
+            "effective_budget_segments",
             "pinned_memory_samples",
             "avg_pinned_segments", "median_pinned_segments",
             "p95_pinned_segments", "p99_pinned_segments",
@@ -600,11 +620,29 @@ class ZccCdnBench(runner.Experiment):
                         # Keep fixed systems as one configuration and leave
                         # adaptive fields unset in their metadata and command.
                         adaptive_configs = [(None, None, None)]
+
+                    # The full-budget reference overrides the configured
+                    # pinning limit with MAX_PINNING_BUDGET. Avoid generating
+                    # duplicate iterations when max_rates contains multiple
+                    # budgets that otherwise have the same ZCC parameters and
+                    # offered-rate bound.
+                    if system == "zcc_full_budget_mfu":
+                        full_budget_rates = {}
+                        for exp_info, max_rate in max_rates_dict.items():
+                            key = (
+                                exp_info.segment_size,
+                                exp_info.pinning_frequency,
+                                max_rate,
+                            )
+                            if key not in full_budget_rates:
+                                full_budget_rates[key] = (exp_info, max_rate)
+                        max_rate_items = list(full_budget_rates.values())
+                    else:
+                        max_rate_items = list(max_rates_dict.items())
                     for rate_percentage in rate_percentages:
-                        for zcckvexp in max_rates_dict:
+                        for zcckvexp, max_rate in max_rate_items:
                             for probe_size_segments, probe_interval_millis, \
                                     hit_rate_threshold in adaptive_configs:
-                                max_rate = max_rates_dict[zcckvexp]
                                 rate = int(float(max_rate) * rate_percentage)
                                 client_rates = [(rate, num_clients)]
                                 extra_zcc_params = runner.ExtraZccParameters(

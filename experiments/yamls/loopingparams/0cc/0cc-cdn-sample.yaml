@@ -5,10 +5,10 @@ key_size: 32
 max_num_lines: 1000000
 num_pages_per_mempool: 64
 rate_percentages: [1.00] # Rate percentages for single configuration
-systems: ["zcc_cornflakes_mfu", "cornflakes_copy", "vanilla_cornflakes"]
+systems: ["zcc_cornflakes_mfu", "zcc_full_budget_mfu", "cornflakes_copy", "vanilla_cornflakes"]
 
-# Adaptive ZCC is enabled only for the MFU system. The copy and vanilla
-# systems remain fixed baselines in this sample loop.
+# Adaptive ZCC is enabled only for the normal MFU system. The full-budget MFU,
+# copy, and vanilla systems remain fixed baselines in this sample loop.
 zcc_adaptive: true
 zcc_adaptive_systems: ["zcc_cornflakes_mfu"]
 zcc_adaptive_min_budget_segments: 1

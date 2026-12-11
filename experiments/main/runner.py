@@ -22,6 +22,7 @@ ZCC_ALGS=["mfu", "linkedlistlru", "timestamplru"]
 ZCC_SYSTEM_NAMES = ["zcc_cornflakes_timestamplru",
         "zcc_cornflakes_linkedlistlru", 
         "zcc_cornflakes_mfu",
+        "zcc_full_budget_mfu",
         "vanilla_cornflakes", 
         "zcc_on_demand",
         "cornflakes_copy"]
@@ -192,6 +193,25 @@ class ExtraZccParameters(object):
             else:
                 utils.error("Must provide non-null value for zcc_segment_size")
                 exit(1)
+        elif system == "zcc_full_budget_mfu":
+            if zcc_adaptive:
+                utils.error("Full-budget MFU is a fixed reference, not adaptive")
+                exit(1)
+            self._system = "zcc_full_budget_mfu"
+            self.register_at_start = True
+            self.zcc_pin_on_demand = False
+            self.zcc_alg = "mfu"
+            # The full-budget reference uses the experiment-wide capacity
+            # ceiling. The sampler later clamps this to the actual store size.
+            self.zcc_pinning_limit = MAX_PINNING_BUDGET
+            if zcc_segment_size is not None:
+                self.zcc_segment_size = zcc_segment_size
+            else:
+                utils.error("Must provide non-null value for zcc_segment_size")
+                exit(1)
+            self.zcc_pinning_frequency = (
+                DEFAULT_PINNING_FREQUENCY
+                if zcc_pinning_frequency is None else zcc_pinning_frequency)
         elif "zcc_cornflakes" in system:
             ##  alg is in second half of system name
             zcc_alg = "_".join(system.split("_")[2:])
