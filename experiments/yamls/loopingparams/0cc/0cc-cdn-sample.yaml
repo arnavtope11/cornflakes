@@ -13,15 +13,15 @@ zcc_adaptive: true
 zcc_adaptive_systems: ["zcc_cornflakes_mfu"]
 zcc_adaptive_min_budget_segments: 1
 # A 64-page segment is 128 MiB. These initial probes are 512 MiB and 1 GiB.
-zcc_adaptive_probe_size_segments: [4, 8]
+zcc_adaptive_probe_size_segments: [16]
 # Wider probes are used only after a two-sided plateau.
-zcc_adaptive_max_probe_size_segments: 32
+zcc_adaptive_max_probe_size_segments: 64
 zcc_adaptive_probe_interval_millis: [1500, 3000]
 zcc_adaptive_max_probe_interval_millis: 12000
 # 0.02 is an intentionally aggressive memory-saving criterion.
-zcc_adaptive_hit_rate_threshold: [0.005, 0.01, 0.02]
+zcc_adaptive_hit_rate_threshold: [0.02]
 zcc_adaptive_min_samples: 500
 
 max_rates: 
-    "register_at_start = 1, pinning_limit = 24576, segment_size = 64, pinning_frequency = 1000": 47125
-    "register_at_start = 1, pinning_limit = 16384, segment_size = 64, pinning_frequency = 1000": 47125
+    "register_at_start = 1, pinning_limit = 28672, segment_size = 64, pinning_frequency = 1000": 47125
+    #"register_at_start = 1, pinning_limit = 16384, segment_size = 64, pinning_frequency = 1000": 47125
