@@ -194,7 +194,7 @@ pub trait ServerSM {
             {
                 if _last_stats_printed.elapsed() > std::time::Duration::from_secs(2) {
                     let d = Instant::now() - _last_stats_printed;
-                    let current_copy_stats = COPY_STATS.lock().unwrap().snapshot();
+                    let current_copy_stats = COPY_STATS.snapshot();
                     let copy_stats = current_copy_stats.delta_since(&_last_copy_stats);
                     tracing::info!(
                         "Server processed {} # of reqs since last dump at rate of {:.2} reqs/s; copy_stats_since_last_dump: {:?}",

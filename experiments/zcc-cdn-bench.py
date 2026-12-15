@@ -265,9 +265,11 @@ class ZccCdnIteration(runner.Iteration):
         if samples.empty:
             return summary
 
-        # Trim idle reconciliation passes when request-path statistics are
-        # available. The first active pass is retained because it includes the
-        # physical pinning ramp-up that precedes steady request traffic.
+        # Trim idle reconciliation passes when request-activity deltas are
+        # available. `eligible_count` is populated for detailed-statistics
+        # runs and also serves as the activity counter for sampled fixed-
+        # budget runs. The first active pass is retained because it includes
+        # the physical pinning ramp-up that precedes steady request traffic.
         active_rows = np.flatnonzero(
             samples["eligible_count"].to_numpy() > 0)
         if active_rows.size > 0:
