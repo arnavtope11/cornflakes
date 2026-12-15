@@ -575,6 +575,57 @@ fn vec_to_measured_only_map(
     (hist, latency_buckets, thread_map)
 }
 
+/// The CDN experiment analysis only needs the aggregate histogram, the
+/// per-size histograms, and basic per-thread counters. Keep the raw
+/// time-bucketed latency vectors out of that artifact; they can contain one
+/// entry per request and make the normal thread log unnecessarily large.
+#[derive(Serialize)]
+struct CompactMeasuredThreadStats {
+    thread_id: usize,
+    num_sent: usize,
+    num_received: usize,
+    runtime: f64,
+}
+
+fn vec_to_compact_measured_only_map(
+    info: &[MeasuredThreadStatsOnly],
+) -> (
+    SummaryHistogram,
+    HashMap<usize, SummaryHistogram>,
+    HashMap<usize, CompactMeasuredThreadStats>,
+) {
+    let mut hist = SummaryHistogram::default();
+    let mut thread_map: HashMap<usize, CompactMeasuredThreadStats> = HashMap::default();
+    let mut sized_histograms: HashMap<usize, SummaryHistogram> = HashMap::default();
+
+    for (i, measured_stats) in info.iter().enumerate() {
+        assert!(measured_stats.thread_id == i);
+        hist += measured_stats.summary_histogram();
+        for (bucket, (summary_hist, _latency_summary)) in measured_stats.buckets().iter() {
+            match sized_histograms.get_mut(bucket) {
+                Some(current_hist) => {
+                    let new_hist = current_hist.clone() + summary_hist.clone();
+                    *current_hist = new_hist;
+                }
+                None => {
+                    sized_histograms.insert(*bucket, summary_hist.clone());
+                }
+            }
+        }
+        thread_map.insert(
+            i,
+            CompactMeasuredThreadStats {
+                thread_id: measured_stats.thread_id,
+                num_sent: measured_stats.num_sent,
+                num_received: measured_stats.num_received,
+                runtime: measured_stats.runtime,
+            },
+        );
+    }
+
+    (hist, sized_histograms, thread_map)
+}
+
 fn vec_to_map(vec: Vec<ThreadStats>) -> (SummaryHistogram, HashMap<usize, ThreadStats>) {
     let mut map: HashMap<usize, ThreadStats> = HashMap::default();
     let mut summary_histogram = SummaryHistogram::default();
@@ -617,6 +668,37 @@ pub fn dump_measured_thread_stats(
     //     stats.dump_latency_bucketed();
     // }
     
+    Ok(())
+}
+
+/// Write the compact thread-log format used by the CDN experiment runner.
+///
+/// The top-level layout remains compatible with the existing Python analysis:
+/// aggregate histogram, per-size histograms, and a per-thread map. Unlike
+/// `dump_measured_thread_stats`, the per-thread values do not serialize raw
+/// `latency_bucketed` vectors.
+pub fn dump_compact_measured_thread_stats(
+    info: Vec<MeasuredThreadStatsOnly>,
+    thread_info_path: Option<String>,
+    dump_per_thread: bool,
+) -> Result<()> {
+    if let Some(p) = thread_info_path {
+        let map = vec_to_compact_measured_only_map(&info);
+        to_writer(&File::create(&p)?, &map)?;
+    }
+
+    // Keep the existing human-readable aggregate logging behavior.
+    let mut mega_info = MeasuredThreadStatsOnly::default();
+    for stats in info.iter() {
+        if dump_per_thread {
+            stats.dump();
+        }
+        mega_info = mega_info + stats.clone();
+    }
+
+    tracing::warn!("About to print out stats for all threads");
+    mega_info.dump();
+
     Ok(())
 }
 

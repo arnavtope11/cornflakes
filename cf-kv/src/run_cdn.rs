@@ -123,7 +123,7 @@ macro_rules! run_client_cdn(
         }
 
         let dump_per_thread = $opt.logfile == None;
-        cornflakes_libos::loadgen::client_threads::dump_measured_thread_stats(thread_results, $opt.thread_log.clone(), dump_per_thread)?;
+        cornflakes_libos::loadgen::client_threads::dump_compact_measured_thread_stats(thread_results, $opt.thread_log.clone(), dump_per_thread)?;
     }
 );
 
